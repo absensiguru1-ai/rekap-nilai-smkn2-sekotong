@@ -1290,7 +1290,9 @@ function renderDailyTaskGrades(){
    if(studentRes.error){say('Data siswa gagal dibaca: '+studentRes.error.message+'. Periksa kebijakan RLS SELECT.',true);return;}
    if(classRes.error){say('Data siswa terbaca, tetapi daftar kelas gagal dibaca: '+classRes.error.message+'. Periksa kebijakan RLS SELECT tabel kelas dan jurusan.',true);return;}
    const rows=studentRes.data||[], allClasses=classRes.data||[];
-   const mapped=rows.map(x=>({id:x.id,sid:x.id,nisn:x.nisn||'',name:x.nama_siswa||'',gender:x.jenis_kelamin||'',major:x.kelas?.jurusan?.nama_jurusan||'',className:x.kelas?.nama_kelas||'',photo:x.foto_url||'',status:x.status||'aktif',kelas_id:x.kelas_id,tugas:0,uh:0,pts:0,pas:0,formatif:0,materi:0}));
+   // Nilai komponen disimpan terpisah dari tabel identitas siswa agar tidak hilang saat data dimuat ulang.
+   let savedGrades={};try{savedGrades=JSON.parse(localStorage.getItem('rekapSMKN2GradeOverridesV1')||'{}')||{};}catch(e){savedGrades={};}
+   const mapped=rows.map(x=>{const g=savedGrades[String(x.id)]||{};return {id:x.id,sid:x.id,nisn:x.nisn||'',name:x.nama_siswa||'',gender:x.jenis_kelamin||'',major:x.kelas?.jurusan?.nama_jurusan||'',className:x.kelas?.nama_kelas||'',photo:x.foto_url||'',status:x.status||'aktif',kelas_id:x.kelas_id,tugas:Number(g.tugas)||0,uh:Number(g.uh)||0,pts:Number(g.pts)||0,pas:Number(g.pas)||0,formatif:Number(g.tugas)||0,materi:Number(g.uh)||0,gradeOverrides:g};});
    window.schoolClassRows=allClasses;
    classes=allClasses.map(x=>({id:x.id,major:x.jurusan?.nama_jurusan||'',name:x.nama_kelas,tingkat:x.tingkat}));
    students=mapped;
@@ -1314,7 +1316,11 @@ function renderDailyTaskGrades(){
    if(old&&old.id){result=await client.from('siswa').update(payload).eq('id',old.id).select('id').single();}
    else{result=await client.from('siswa').insert(payload).select('id').single();}
    if(result.error)throw result.error;
-   return result.data.id;
+   const savedId=result.data.id;
+   let gradeStore={};try{gradeStore=JSON.parse(localStorage.getItem('rekapSMKN2GradeOverridesV1')||'{}')||{};}catch(e){gradeStore={};}
+   gradeStore[String(savedId)]={tugas:Number(obj.tugas)||0,uh:Number(obj.uh)||0,pts:Number(obj.pts)||0,pas:Number(obj.pas)||0};
+   localStorage.setItem('rekapSMKN2GradeOverridesV1',JSON.stringify(gradeStore));
+   return savedId;
  };
  window.deactivateSchoolStudent=async function(st){
    if(!st?.id)throw new Error('ID siswa tidak ditemukan di database.');
