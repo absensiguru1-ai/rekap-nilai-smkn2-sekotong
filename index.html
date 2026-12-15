@@ -928,7 +928,7 @@ function showAdminPage(page,btn){openTeacherGradePage(page)}
 
 function showAdmin(){studentView.classList.add('hide');publicHome.classList.add('hide');teacherDashboard.classList.remove('hide');adminView.classList.add('hide');showTeacherMenu('grades',document.querySelector('[data-teachermenu=\"grades\"]'))}
 function showAppSettings(){showTeacherDashboard();if(teacherSessionIsValid()){showTeacherMenu('settings',document.querySelector('[data-teachermenu=\"settings\"]'));setTopNavigation('teacher')}}
-function showStudent(){document.body.classList.remove('public-home-active');adminView.classList.add('hide');teacherDashboard.classList.add('hide');teacherDashboard.style.setProperty('display','none','important');teacherDashboard.setAttribute('aria-hidden','true');publicHome.classList.add('hide');studentView.classList.remove('hide');setTopNavigation('student');populateStudentDashboardFilters();showStudentTab('data');renderStudentDirectory();renderStudentGrades();initExamStudentFilters('remidi');initExamStudentFilters('task')}
+function showStudent(){document.body.classList.remove('public-home-active');adminView.classList.add('hide');teacherDashboard.classList.add('hide');teacherDashboard.style.setProperty('display','none','important');teacherDashboard.setAttribute('aria-hidden','true');publicHome.classList.add('hide');studentView.classList.remove('hide');setTopNavigation('student');populateStudentDashboardFilters();showStudentTab('data');renderStudentDirectory();renderStudentGrades();initExamStudentFilters('remidi');initExamStudentFilters('task');if(window.loadPublicStudentDirectory)window.loadPublicStudentDirectory().catch(e=>console.error('Gagal memuat daftar siswa publik:',e))}
 function showStudentTab(tab,btn){
   studentDataPanel.classList.toggle('hide',tab!=='data');
   studentGradesPanel.classList.toggle('hide',tab!=='grades');
@@ -1385,6 +1385,23 @@ function renderDailyTaskGrades(){
    logoutBtn.style.display='inline-block';
    say('Terhubung ke Supabase. '+rows.length+' siswa aktif dan '+allClasses.length+' kelas berhasil dimuat. Tambah, edit, pindah kelas, dan nonaktifkan siswa kini tersimpan ke database.');
  }
+ // Muat direktori siswa aktif dari RPC publik agar perangkat siswa lain tidak bergantung pada localStorage atau login guru.
+ window.loadPublicStudentDirectory=async function(){
+   const {data,error}=await client.rpc('list_public_student_directory');
+   if(error)throw error;
+   const rows=asArray(data);
+   if(!rows.length)throw new Error('Direktori siswa dari database kosong.');
+   const previous=new Map((students||[]).map(x=>[String(x.id||x.sid||''),x]));
+   let savedGrades={};try{savedGrades=JSON.parse(localStorage.getItem('rekapSMKN2GradeOverridesV1')||'{}')||{};}catch(e){savedGrades={};}
+   const mapped=rows.map(x=>{const id=String(x.id||''),old=previous.get(id)||{},g=savedGrades[id]||old.gradeOverrides||{};return {id,sid:id,nisn:old.nisn||'',name:x.nama_siswa||'',gender:x.jenis_kelamin||'',major:x.nama_jurusan||'',className:x.nama_kelas||'',photo:old.photo||'',status:'aktif',kelas_id:x.kelas_id,tugas:Number(g.tugas)||0,uh:Number(g.uh)||0,pts:Number(g.pts)||0,pas:Number(g.pas)||0,formatif:Number(g.tugas)||0,materi:Number(g.uh)||0,gradeOverrides:g};});
+   students=mapped;
+   const classMap=new Map();mapped.forEach(x=>{const k=x.major+'::'+x.className;if(!classMap.has(k))classMap.set(k,{id:x.kelas_id,major:x.major,name:x.className});});
+   classes=[...classMap.values()];majors=[...new Set(classes.map(x=>x.major).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'id'));
+   try{populateStudentDashboardFilters();}catch(e){}
+   try{renderStudentDirectory();renderStudentGrades();}catch(e){}
+   try{initExamStudentFilters('remidi');initExamStudentFilters('task');}catch(e){}
+   return mapped;
+ };
  window.reloadSchoolStudents=loadOnlineStudents;
  window.saveSchoolStudent=async function(obj,old){
    const classRow=(window.schoolClassRows||[]).find(c=>c.nama_kelas===obj.className&&c.jurusan?.nama_jurusan===obj.major);
