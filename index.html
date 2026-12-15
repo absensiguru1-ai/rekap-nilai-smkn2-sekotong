@@ -551,7 +551,7 @@ function renderActivities(){const root=document.getElementById('activityFeed');i
 function likeActivity(id){const posts=getActivities(),p=posts.find(x=>x.id===id);if(!p)return;p.likes=p.likes||[];p.likes=p.likes.includes('local')?p.likes.filter(x=>x!=='local'):[...p.likes,'local'];saveActivities(posts);renderActivities()}
 function commentActivity(id){const input=document.getElementById('comment-'+id),v=input.value.trim();if(!v)return;const posts=getActivities(),p=posts.find(x=>x.id===id);if(!p)return;p.comments=p.comments||[];p.comments.push({author:'Pengunjung',text:v,createdAt:new Date().toISOString()});saveActivities(posts);renderActivities()}
 async function shareActivity(id){const p=getActivities().find(x=>x.id===id);if(!p)return;const txt=(p.author||'Sekolah')+'\n'+(p.body||'Berita dan kegiatan SMK Negeri 2 Sekotong');try{if(navigator.share)await navigator.share({title:'Berita & Kegiatan SMK Negeri 2 Sekotong',text:txt,url:location.href});else if(navigator.clipboard){await navigator.clipboard.writeText(txt+'\n'+location.href);alert('Teks status berhasil disalin untuk dibagikan.')}else alert(txt)}catch(e){if(e.name!=='AbortError')alert('Status belum dapat dibagikan dari browser ini.')}}
-const TEACHER_PIN_KEY='rekapSMKN2TeacherPinV1';
+// PIN utama tidak disimpan di localStorage. Verifikasi dilakukan oleh fungsi aman Supabase.
 const TEACHER_UNLOCK_UNTIL_KEY='rekapSMKN2TeacherUnlockUntilV1';
 const TEACHER_SESSION_DURATION=5*60*60*1000;
 let teacherUnlocked=false;
@@ -733,9 +733,49 @@ function showTeacherMenu(menu,btn){
     catch(error){console.error('Navigasi menu guru gagal:',error);alert('Menu tidak dapat dibuka: '+(error&&error.message?error.message:String(error)));}
   },true);
 })();
-function showTeacherDashboard(){document.body.classList.remove('public-home-active');if(!teacherSessionIsValid()){const saved=localStorage.getItem(TEACHER_PIN_KEY);if(!saved){const first=prompt('Buat PIN Dashboard Guru (minimal 6 angka). PIN ini hanya untuk mengunci tampilan pada browser ini:');if(first===null)return;if(!/^\d{6,12}$/.test(first)){alert('PIN harus terdiri dari 6–12 angka.');return}const again=prompt('Ulangi PIN baru:');if(again!==first){alert('PIN tidak cocok. Silakan coba lagi.');return}localStorage.setItem(TEACHER_PIN_KEY,first)}const entered=prompt('Masukkan PIN untuk membuka Dashboard Guru:');if(entered===null)return;if(entered!==localStorage.getItem(TEACHER_PIN_KEY)){alert('PIN salah. Akses Dashboard Guru ditolak.');return}localStorage.setItem(TEACHER_UNLOCK_UNTIL_KEY,String(Date.now()+TEACHER_SESSION_DURATION));teacherUnlocked=true}adminView.classList.add('hide');studentView.classList.add('hide');publicHome.classList.add('hide');teacherDashboard.classList.remove('hide');teacherDashboard.style.setProperty('display','block','important');teacherDashboard.setAttribute('aria-hidden','false');setTopNavigation('teacher');fillTeacherOptions();fillExamSelectors();loadTeacherProfile();initAttendance();loadAttendanceSchedule();refreshTicketSets();renderTicketList();renderTeacherSubmissions();showTeacherMenu('profile',document.querySelector('[data-teachermenu=\"profile\"]'))}
+async function showTeacherDashboard(){
+ document.body.classList.remove('public-home-active');
+ if(!teacherSessionIsValid()){
+  const client=window.schoolSupabase;
+  if(!client){alert('Koneksi Supabase belum siap. Muat ulang halaman dan pastikan koneksi Supabase aktif.');return;}
+  try{
+   const {data:isSet,error:setErr}=await client.rpc('teacher_pin_is_set');
+   if(setErr)throw setErr;
+   if(!isSet){
+    const {data:userData,error:userErr}=await client.auth.getUser();
+    if(userErr||!userData?.user){alert('PIN belum ditentukan. Hanya pemilik yang boleh membuat PIN. Silakan login terlebih dahulu melalui panel koneksi Supabase dengan akun admin/pemilik, lalu buka Dashboard Guru kembali.');return;}
+    const first=prompt('PENETAPAN PIN PEMILIK — Buat PIN Dashboard Guru (6–12 angka). PIN ini akan tersimpan bersama di Supabase:');
+    if(first===null)return;
+    if(!/^\d{6,12}$/.test(first)){alert('PIN harus terdiri dari 6–12 angka.');return;}
+    const again=prompt('Ulangi PIN pemilik:');
+    if(again!==first){alert('PIN tidak cocok. Silakan ulangi.');return;}
+    const {data:created,error:createErr}=await client.rpc('setup_teacher_pin',{p_pin:first});
+    if(createErr)throw createErr;
+    if(!created)alert('PIN sudah pernah ditetapkan. Silakan masukkan PIN yang berlaku.');
+   }
+   const entered=prompt('Masukkan PIN Dashboard Guru:');
+   if(entered===null)return;
+   if(!/^\d{6,12}$/.test(entered)){alert('PIN harus terdiri dari 6–12 angka.');return;}
+   const {data:valid,error:verifyErr}=await client.rpc('verify_teacher_pin',{p_pin:entered});
+   if(verifyErr)throw verifyErr;
+   if(valid!==true){alert('PIN salah. Akses Dashboard Guru ditolak.');return;}
+   localStorage.setItem(TEACHER_UNLOCK_UNTIL_KEY,String(Date.now()+TEACHER_SESSION_DURATION));teacherUnlocked=true;
+  }catch(e){console.error('Verifikasi PIN Supabase:',e);alert('PIN belum dapat diverifikasi di Supabase. Pastikan skrip SQL pengaturan PIN sudah dijalankan. Detail: '+(e.message||String(e)));return;}
+ }
+ adminView.classList.add('hide');studentView.classList.add('hide');publicHome.classList.add('hide');teacherDashboard.classList.remove('hide');teacherDashboard.style.setProperty('display','block','important');teacherDashboard.setAttribute('aria-hidden','false');setTopNavigation('teacher');fillTeacherOptions();fillExamSelectors();loadTeacherProfile();initAttendance();loadAttendanceSchedule();refreshTicketSets();renderTicketList();renderTeacherSubmissions();showTeacherMenu('profile',document.querySelector('#teacherDashboard [data-teachermenu="profile"]'));
+}
 function lockTeacherDashboard(){teacherUnlocked=false;localStorage.removeItem(TEACHER_UNLOCK_UNTIL_KEY);showPublicHome();alert('Dashboard Guru telah dikunci. Untuk membukanya kembali, masukkan PIN.')}
-function changeTeacherPin(){if(!teacherUnlocked)return alert('Dashboard Guru terkunci.');const old=prompt('Masukkan PIN lama:');if(old===null)return;if(old!==localStorage.getItem(TEACHER_PIN_KEY))return alert('PIN lama salah.');const next=prompt('Masukkan PIN baru (6–12 angka):');if(next===null)return;if(!/^\d{6,12}$/.test(next))return alert('PIN harus terdiri dari 6–12 angka.');const again=prompt('Ulangi PIN baru:');if(again!==next)return alert('PIN baru tidak cocok.');localStorage.setItem(TEACHER_PIN_KEY,next);alert('PIN Dashboard Guru berhasil diubah.')}
+async function changeTeacherPin(){
+ if(!teacherUnlocked)return alert('Dashboard Guru terkunci.');
+ const client=window.schoolSupabase;if(!client)return alert('Koneksi Supabase belum tersedia.');
+ const {data:userData,error:userErr}=await client.auth.getUser();
+ if(userErr||!userData?.user)return alert('Hanya pemilik yang sedang login ke akun Supabase admin yang dapat mengubah PIN. Silakan login terlebih dahulu.');
+ const old=prompt('Masukkan PIN lama:');if(old===null)return;
+ const next=prompt('Masukkan PIN baru (6–12 angka):');if(next===null)return;if(!/^\d{6,12}$/.test(next))return alert('PIN harus terdiri dari 6–12 angka.');
+ const again=prompt('Ulangi PIN baru:');if(again!==next)return alert('PIN baru tidak cocok.');
+ try{const {data:changed,error}=await client.rpc('change_teacher_pin',{p_old_pin:old,p_new_pin:next});if(error)throw error;if(changed!==true)return alert('PIN lama salah atau akun ini bukan pemilik aplikasi.');alert('PIN Dashboard Guru berhasil diubah di Supabase. PIN baru berlaku untuk semua perangkat.');}
+ catch(e){alert('Gagal mengubah PIN: '+(e.message||String(e)));}
+}
 
 let pendingTeacherPhoto='';
 function previewTeacherPhoto(e){const f=e.target.files&&e.target.files[0];if(!f)return;if(!f.type.startsWith('image/')){alert('Pilih file gambar.');return}if(f.size>1500000){alert('Ukuran foto maksimal 1,5 MB.');e.target.value='';return}const r=new FileReader();r.onload=()=>{pendingTeacherPhoto=r.result;document.getElementById('teacherPhotoPreview').innerHTML='<img src="'+pendingTeacherPhoto+'" style="width:100px;height:115px;object-fit:cover;border-radius:10px" alt="Foto guru">'};r.readAsDataURL(f)}
