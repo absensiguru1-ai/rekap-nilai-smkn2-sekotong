@@ -296,10 +296,15 @@ function renderRemidiQuiz(attemptTicket){
  if(!st){gate.innerHTML='<p class="note">Pilih jurusan, kelas, dan nama siswa terlebih dahulu.</p>';return;}
  const sets=getExamSets().filter(x=>x.kind==='remidi'&&x.major===st.major&&x.className===st.className);
  if(!sets.length){gate.innerHTML='<p class="note">Belum ada soal Remidi PAS untuk kelas ini.</p>';return;}
- const set=sets[sets.length-1];
- if(hasCompletedSet(set,st)){gate.innerHTML='<p class="danger"><b>Anda sudah mengerjakan paket ini.</b> Untuk mengulang, silakan minta tiket baru kepada guru.</p>';return;}
+ // Utamakan paket yang secara eksplisit terikat pada tiket aktif siswa.
+ // Ini mencegah riwayat paket lama memblokir tiket baru, termasuk setelah guru reset.
+ const studentTickets=getTickets().filter(t=>t.studentKey===examStudentKey(st)&&t.kind==='remidi'&&!t.usedAt&&Date.now()<=Date.parse(t.expiresAt));
+ const issuedForSet=studentTickets.find(t=>sets.some(x=>x.id===t.setId));
+ const set=(issuedForSet?sets.find(x=>x.id===issuedForSet.setId):sets[sets.length-1]);
+ const issued=availableTicketFor(set,st);
  const active=attemptTicket||activeAttempt('remidi',set,st);
- if(!active){const issued=availableTicketFor(set,st);gate.innerHTML=`<h3>🔐 Masukkan Tiket Remidi PAS</h3><p class="note">Tiket yang diterbitkan guru untuk siswa ini:</p><div class="formula" style="margin:10px 0;text-align:center"><b>Kode Tiket</b><div style="font-size:24px;font-weight:800;letter-spacing:2px;margin:8px 0">${issued?escapeHTML(issued.code):'Belum ada tiket'}</div>${issued?`<small>Berlaku sampai ${new Date(issued.expiresAt).toLocaleString('id-ID')}</small>`:'<small>Silakan hubungi guru untuk meminta tiket.</small>'}</div><div class="fields"><div class="field"><label>Masukkan Kode Tiket</label><input id="remidiTicketCode" placeholder="Ketik kode tiket di atas" value="${issued?escapeHTML(issued.code):''}"></div></div><button class="btn green" onclick="startExamWithTicket('remidi','${set.id}')">Mulai Remidi PAS</button>`;return;}
+ if(hasCompletedSet(set,st)&&!issued&&!active){gate.innerHTML='<p class="danger"><b>Anda sudah mengerjakan paket ini.</b> Tiket baru yang diterbitkan guru belum ditemukan untuk paket ini. Muat ulang halaman atau minta guru memastikan tiket terikat ke paket yang sama.</p>';return;}
+ if(!active){gate.innerHTML=`<h3>🔐 Masukkan Tiket Remidi PAS</h3><p class="note">Tiket yang diterbitkan guru untuk siswa ini:</p><div class="formula" style="margin:10px 0;text-align:center"><b>Kode Tiket</b><div style="font-size:24px;font-weight:800;letter-spacing:2px;margin:8px 0">${issued?escapeHTML(issued.code):'Belum ada tiket'}</div>${issued?`<small>Berlaku sampai ${new Date(issued.expiresAt).toLocaleString('id-ID')}</small>`:'<small>Silakan hubungi guru untuk meminta tiket.</small>'}</div><div class="fields"><div class="field"><label>Masukkan Kode Tiket</label><input id="remidiTicketCode" placeholder="Ketik kode tiket di atas" value="${issued?escapeHTML(issued.code):''}"></div></div><button class="btn green" onclick="startExamWithTicket('remidi','${set.id}')">Mulai Remidi PAS</button>`;return;}
  gate.innerHTML='<p class="grade">Tiket tervalidasi · Satu kali pengerjaan</p>';
  root.innerHTML=`<h3>${escapeHTML(set.title)}</h3><p class="note">${set.questions.length} soal · ${escapeHTML(st.name)}</p><form id="remidiAnswerForm">${set.questions.map((q,i)=>`<div class="quiz-question"><b>${i+1}. ${escapeHTML(q.question)}</b>${q.options.map((op,j)=>`<label class="quiz-option"><input type="radio" name="rq${i}" value="${j}" required> ${escapeHTML(op)}</label>`).join('')}</div>`).join('')}<button class="btn green" type="button" onclick="submitRemidi('${set.id}')">Kirim Jawaban & Simpan Nilai PAS</button></form><div id="remidiResult"></div>`;
 }
