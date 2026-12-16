@@ -829,7 +829,23 @@ function renderTeacherGradesList(){
  const cls=document.getElementById('teacherGradesClass')?.value||'';
  const rows=students.map((s,i)=>({...s,_index:i,_final:score(s)})).filter(s=>(!major||s.major===major)&&(!cls||(s.major+'::'+s.className)===cls)&&((s.name||'')+' '+(s.nisn||'')).toLocaleLowerCase('id').includes(q)).sort((a,b)=>(a.name||'').localeCompare(b.name||'','id'));
  body.innerHTML='';
- rows.forEach((s,i)=>{const tr=document.createElement('tr');const vals=[i+1,s.major||'-',s.className||'-',s.nisn||'-',s.name||'-',s.tugas??s.formatif??0,s.uh??s.materi??0,s.pts??s.materi??0,s.pas??0,fmt(s._final),pred(s._final),s._final>=kkmValue()?'Tuntas':'Belum Tuntas'];vals.forEach((v,j)=>{const td=document.createElement('td');td.textContent=v;if(j===0||j>=5&&j<=9)td.className='num';if(j===11&&v==='Belum Tuntas')td.className='danger';tr.append(td)});body.append(tr)});
+ rows.forEach((s,i)=>{
+  const tr=document.createElement('tr');
+  [i+1,s.major||'-',s.className||'-',s.nisn||'-',s.name||'-'].forEach((v,j)=>{const td=document.createElement('td');td.textContent=v;if(j===0)td.className='num';tr.append(td)});
+  [['tugas',s.tugas??s.formatif??0],['uh',s.uh??s.materi??0],['pts',s.pts??0],['pas',s.pas??0]].forEach(([key,value])=>{
+   const td=document.createElement('td');td.className='num';
+   const input=document.createElement('input');input.type='number';input.min='0';input.max='100';input.step='0.01';input.value=Number(value)||0;
+   input.setAttribute('aria-label','Nilai '+key+' '+(s.name||''));input.title='Klik angka untuk mengedit. Perubahan disimpan saat keluar dari kolom.';
+   input.style.cssText='width:76px;max-width:100%;padding:6px 5px;text-align:center;border:1px solid #b8c9d9;border-radius:7px;font:inherit;background:#fff';
+   input.addEventListener('change',()=>saveInlineGrade(s._index,key,input));
+   input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();input.blur()}});
+   td.append(input);tr.append(td);
+  });
+  const finalCell=document.createElement('td');finalCell.className='num';const b=document.createElement('span');b.className='grade';b.textContent=fmt(s._final);finalCell.append(b);tr.append(finalCell);
+  const predCell=document.createElement('td');predCell.textContent=pred(s._final);tr.append(predCell);
+  const statusCell=document.createElement('td');statusCell.textContent=s._final>=kkmValue()?'Tuntas':'Belum Tuntas';if(s._final<kkmValue())statusCell.className='danger';tr.append(statusCell);
+  body.append(tr);
+ });
  const empty=document.getElementById('teacherGradesEmpty');if(empty)empty.style.display=rows.length?'none':'block';
 }
 function populateTeacherGradesFilters(){
