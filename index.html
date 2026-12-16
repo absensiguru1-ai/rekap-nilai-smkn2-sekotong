@@ -425,8 +425,32 @@ async function saveInlineGrade(index,key,input){
  const raw=String(input.value??'').trim(),value=Number(raw);
  if(raw===''||!Number.isFinite(value)||value<0||value>100){alert('Nilai harus berupa angka 0 sampai 100.');input.value=Number(st[key]??0);input.focus();return}
  const previous=st[key];st[key]=value;
- try{localStorage.setItem(KEY,JSON.stringify(students));render();if(typeof renderStudentGrades==='function')renderStudentGrades();if(typeof renderTeacherGradesList==='function')renderTeacherGradesList();if(typeof renderPublicHome==='function')renderPublicHome();}
- catch(err){st[key]=previous;input.value=Number(previous)||0;alert('Nilai gagal disimpan pada perangkat ini: '+(err.message||String(err)));}
+ input.disabled=true;
+ try{
+   if(!st.id||!window.schoolSupabase)throw new Error('Siswa belum terhubung ke Supabase. Silakan login terlebih dahulu.');
+   await saveOnlineGrade(st);
+   localStorage.setItem(KEY,JSON.stringify(students));
+   render();if(typeof renderStudentGrades==='function')renderStudentGrades();if(typeof renderTeacherGradesList==='function')renderTeacherGradesList();if(typeof renderPublicHome==='function')renderPublicHome();
+   const status=document.getElementById('supabaseConnectStatus');if(status)status.textContent='Terhubung ke Supabase. Nilai '+(st.name||'siswa')+' ('+key.toUpperCase()+') berhasil disimpan.';
+ }catch(err){
+   st[key]=previous;input.value=Number(previous)||0;
+   alert('Nilai gagal disimpan ke Supabase: '+(err.message||String(err))+'\nNilai sebelumnya dipulihkan.');
+ }finally{input.disabled=false;}
+}
+async function saveOnlineGrade(st){
+ const client=window.schoolSupabase;
+ if(!client)throw new Error('Koneksi Supabase belum tersedia.');
+ const academicYear=document.getElementById('year')?.value||'2026/2027';
+ const term=document.getElementById('semester')?.value||'Ganjil';
+ const subject='Informatika';
+ const finalScore=score(st);
+ const payload={siswa_id:st.id,tahun_pelajaran:academicYear,semester:term,mata_pelajaran:subject,tugas:Number(st.tugas??st.formatif)||0,uh:Number(st.uh??st.materi)||0,pts:Number(st.pts??st.materi)||0,pas:Number(st.pas)||0,nilai_akhir:finalScore,keterangan:finalScore>=kkmValue()?'Tuntas':'Belum Tuntas'};
+ const lookup=await client.from('nilai_siswa').select('id').eq('siswa_id',st.id).eq('tahun_pelajaran',academicYear).eq('semester',term).eq('mata_pelajaran',subject).limit(1);
+ if(lookup.error)throw lookup.error;
+ let result;
+ if(lookup.data&&lookup.data.length){result=await client.from('nilai_siswa').update(payload).eq('id',lookup.data[0].id);}
+ else{result=await client.from('nilai_siswa').insert(payload);}
+ if(result.error)throw result.error;
 }
 function openModal(){if(!majors.length){alert('Tambahkan minimal satu jurusan terlebih dahulu.');return}editing=null;modalTitle.textContent='Tambah Siswa';studentMajor.value=(excelMajor.value||majorFilter.value||majors[0]);populateClassFilters();studentClass.value=(excelMajor.value===studentMajor.value&&excelClass.value)?excelClass.value:((classes.find(c=>c.major===studentMajor.value)||{}).name||'');nisn.value='';name.value='';gender.value='';pendingStudentPhoto='';studentPhoto.value='';studentPhotoPreview.textContent='Belum ada foto dipilih.';modal.classList.add('show')}
 function closeModal(){const el=document.getElementById('modal');if(el)el.classList.remove('show');editing=null;pendingStudentPhoto='';}
@@ -1305,7 +1329,13 @@ function renderDailyTaskGrades(){
    if(studentRes.error){say('Data siswa gagal dibaca: '+studentRes.error.message+'. Periksa kebijakan RLS SELECT.',true);return;}
    if(classRes.error){say('Data siswa terbaca, tetapi daftar kelas gagal dibaca: '+classRes.error.message+'. Periksa kebijakan RLS SELECT tabel kelas dan jurusan.',true);return;}
    const rows=studentRes.data||[], allClasses=classRes.data||[];
-   const mapped=rows.map(x=>({id:x.id,sid:x.id,nisn:x.nisn||'',name:x.nama_siswa||'',gender:x.jenis_kelamin||'',major:x.kelas?.jurusan?.nama_jurusan||'',className:x.kelas?.nama_kelas||'',photo:x.foto_url||'',status:x.status||'aktif',kelas_id:x.kelas_id,tugas:0,uh:0,pts:0,pas:0,formatif:0,materi:0}));
+   const academicYear=document.getElementById('year')?.value||'2026/2027';
+   const term=document.getElementById('semester')?.value||'Ganjil';
+   const gradeRes=await client.from('nilai_siswa').select('id,siswa_id,tahun_pelajaran,semester,mata_pelajaran,tugas,uh,pts,pas,nilai_akhir,keterangan').eq('tahun_pelajaran',academicYear).eq('semester',term).eq('mata_pelajaran','Informatika');
+   if(gradeRes.error){say('Data siswa terbaca, tetapi nilai gagal dimuat: '+gradeRes.error.message+'. Periksa kebijakan RLS SELECT tabel nilai_siswa.',true);return;}
+   const gradeByStudent=new Map();
+   (gradeRes.data||[]).forEach(g=>{if(g.siswa_id)gradeByStudent.set(g.siswa_id,g)});
+   const mapped=rows.map(x=>{const g=gradeByStudent.get(x.id);return {id:x.id,sid:x.id,nisn:x.nisn||'',name:x.nama_siswa||'',gender:x.jenis_kelamin||'',major:x.kelas?.jurusan?.nama_jurusan||'',className:x.kelas?.nama_kelas||'',photo:x.foto_url||'',status:x.status||'aktif',kelas_id:x.kelas_id,tugas:Number(g?.tugas)||0,uh:Number(g?.uh)||0,pts:Number(g?.pts)||0,pas:Number(g?.pas)||0,formatif:Number(g?.tugas)||0,materi:Number(g?.uh)||0,nilai_siswa_id:g?.id||null};});
    window.schoolClassRows=allClasses;
    classes=allClasses.map(x=>({id:x.id,major:x.jurusan?.nama_jurusan||'',name:x.nama_kelas,tingkat:x.tingkat}));
    students=mapped;
@@ -1318,7 +1348,7 @@ function renderDailyTaskGrades(){
    try{if(typeof renderStudentDirectory==='function')renderStudentDirectory();}catch(e){}
    try{if(typeof renderDailyTaskGrades==='function')renderDailyTaskGrades();}catch(e){}
    logoutBtn.style.display='inline-block';
-   say('Terhubung ke Supabase. '+rows.length+' siswa aktif dan '+allClasses.length+' kelas berhasil dimuat. Tambah, edit, pindah kelas, dan nonaktifkan siswa kini tersimpan ke database.');
+   say('Terhubung ke Supabase. '+rows.length+' siswa aktif, '+allClasses.length+' kelas, dan '+(gradeRes.data||[]).length+' rekaman nilai Informatika berhasil dimuat. Perubahan nilai tersimpan ke database.');
  }
  window.reloadSchoolStudents=loadOnlineStudents;
  window.saveSchoolStudent=async function(obj,old){
